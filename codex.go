@@ -36,6 +36,8 @@ type codexNotice struct {
 	call    func(string, any, any) error
 }
 
+var errCodexControlUpgrade = errors.New("upgrading the Codex control connection")
+
 type codexPipe struct {
 	io.Reader
 	io.WriteCloser
@@ -210,7 +212,7 @@ func withCodex(ctx context.Context, thread, address string, use func(*codexNotic
 	}
 	socket, err := websocket.NewClient(config, codexPipe{Reader: output, WriteCloser: input})
 	if err != nil {
-		return fmt.Errorf("upgrading the Codex control connection: %w", err)
+		return fmt.Errorf("%w: %w", errCodexControlUpgrade, err)
 	}
 	id := 0
 	call := func(method string, params any, result any) error {

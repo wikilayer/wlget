@@ -3,6 +3,15 @@
 Notable changes to `wlget` are documented here in the format of
 [Keep a Changelog](https://keepachangelog.com/).
 
+## 0.10.2 - 2026-12-08
+
+### Fixed
+
+- If Codex chat notification cleanup hits a local permission error or the
+  local proxy closes during its handshake, wlget keeps the original errors
+  and explains when retrying outside a sandbox can help. A DNS error alone
+  does not produce the sandbox hint. ([#9](https://github.com/wikilayer/wlget/issues/9))
+
 ## 0.10.1 - 2026-11-19
 
 ### Changed

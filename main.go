@@ -199,10 +199,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		clearErr := withCodex(cleanup, *codexThread, flags.Arg(0), func(n *codexNotice) error { return n.clear(0, false) })
 		cancel()
 		if clearErr != nil {
-			if err != nil {
-				fmt.Fprintf(stderr, "wlget: watcher stopped: %v\n", err)
-			}
-			fmt.Fprintf(stderr, "wlget: removing the pending Codex wake on stop failed: %v\n", clearErr)
+			reportCodexWatcherFailure(stderr, err, clearErr)
 			return 1
 		}
 	}
@@ -210,6 +207,18 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "wlget: %v\n", err)
 	}
 	return exitCode(err)
+}
+
+func reportCodexWatcherFailure(stderr io.Writer, watchErr, clearErr error) {
+	if watchErr != nil {
+		fmt.Fprintf(stderr, "wlget: watcher stopped: %v\n", watchErr)
+	}
+	fmt.Fprintf(stderr, "wlget: removing the pending Codex wake on stop failed: %v\n", clearErr)
+	if errors.Is(clearErr, os.ErrPermission) ||
+		(errors.Is(clearErr, errCodexControlUpgrade) && (errors.Is(clearErr, io.EOF) || errors.Is(clearErr, io.ErrUnexpectedEOF))) {
+		fmt.Fprintln(stderr, "wlget: the watcher needs network access to Wikilayer and permission to use the local Codex queue.")
+		fmt.Fprintln(stderr, "wlget: if a sandbox blocks that access, retry outside the sandbox if allowed.")
+	}
 }
 
 func exitCode(err error) int {

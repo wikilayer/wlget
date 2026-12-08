@@ -3,11 +3,46 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 )
+
+func TestReportCodexWatcherFailure(t *testing.T) {
+	dnsErr := &net.DNSError{Err: "no such host", Name: "wikilayer.org"}
+	for _, tc := range []struct {
+		name     string
+		watchErr error
+		clearErr error
+		hint     bool
+	}{
+		{"DNS and denied lock", dnsErr, &os.PathError{Op: "open", Path: "codex.lock", Err: syscall.EPERM}, true},
+		{"wrapped permission denial", nil, fmt.Errorf("opening queue: %w", os.ErrPermission), true},
+		{"local proxy closed during handshake", dnsErr, fmt.Errorf("%w: %w", errCodexControlUpgrade, io.ErrUnexpectedEOF), true},
+		{"unrelated EOF", dnsErr, io.EOF, false},
+		{"DNS without permission denial", dnsErr, errors.New("queue unavailable"), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var stderr bytes.Buffer
+			reportCodexWatcherFailure(&stderr, tc.watchErr, tc.clearErr)
+			assert.Contains(t, stderr.String(), "removing the pending Codex wake on stop failed: "+tc.clearErr.Error())
+			if tc.watchErr != nil {
+				assert.Contains(t, stderr.String(), "watcher stopped: "+tc.watchErr.Error())
+			}
+			if tc.hint {
+				assert.Contains(t, stderr.String(), "retry outside the sandbox if allowed")
+			} else {
+				assert.NotContains(t, stderr.String(), "sandbox")
+			}
+		})
+	}
+}
 
 func TestRun_PrintsTheVersion(t *testing.T) {
 	version = "1.2.3"
