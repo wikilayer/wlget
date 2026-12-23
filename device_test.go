@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -197,7 +198,7 @@ func TestLocked_SaysWhatItWaitsFor(t *testing.T) {
 		5*time.Second, 10*time.Millisecond, "a second wlget waits silently while the first one waits for a code to be approved")
 	close(release)
 	require.NoError(t, <-done)
-	assert.Contains(t, h.stderr.String(), "is done with the sign-in",
+	assert.Contains(t, h.stderr.String(), "is ready, going on",
 		"without a word that the wait for the lock is over, a quiet chat wait after it reads as a wlget stuck on the lock")
 	assert.NotContains(t, h.stderr.String(), "approving that code",
 		"a waiting wlget cannot tell a renewal from a sign-in, so it must not ask a person to approve a code nobody showed")
@@ -224,6 +225,39 @@ func TestLocked_StaysQuietWhileTheHolderIsDoneSoon(t *testing.T) {
 	require.NoError(t, <-done)
 	assert.Empty(t, h.stderr.String(),
 		"ten watchers renew one sign-in in turn every hour, and each line about a wait of a second reads as trouble")
+}
+
+func TestLocked_GoesOnOnceTheSignInIsRenewedWhileTheHolderStillHoldsIt(t *testing.T) {
+	h := newHarness(t)
+	origin := "https://wikilayer.example"
+	inside, release := make(chan struct{}), make(chan struct{})
+	defer close(release)
+	go func() {
+		_ = h.app.locked(t.Context(), origin, func() error {
+			close(inside)
+			<-release
+			return nil
+		})
+	}()
+	<-inside
+
+	var renewed atomic.Bool
+	done := make(chan error, 1)
+	changed := false
+	go func() {
+		done <- h.app.lockedUnless(t.Context(), origin, renewed.Load, func() error {
+			changed = true
+			return nil
+		})
+	}()
+	renewed.Store(true)
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("ten watchers waited two minutes behind one wlget though the sign-in they needed was already renewed")
+	}
+	assert.False(t, changed, "a sign-in someone else renewed is not renewed again")
 }
 
 func TestLocked_NamesWhatTheHolderDoes(t *testing.T) {

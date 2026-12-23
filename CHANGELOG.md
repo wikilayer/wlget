@@ -3,6 +3,16 @@
 Notable changes to `wlget` are documented here in the format of
 [Keep a Changelog](https://keepachangelog.com/).
 
+## 0.12.3 - 2026-12-23
+
+### Fixed
+
+- A wlget waiting to renew its sign-in goes on as soon as the keychain holds a
+  sign-in that is still valid, instead of waiting for the wlget holding the
+  lock to finish. On a machine with ten watchers, all of them stood for two
+  minutes behind one wlget, though the sign-in had been renewed in a tenth of
+  a second.
+
 ## 0.12.2 - 2026-12-23
 
 ### Changed

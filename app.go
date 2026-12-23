@@ -397,6 +397,10 @@ func (s *session) stored() (*credentials, error) {
 }
 
 func (a *app) locked(ctx context.Context, origin string, change func() error) error {
+	return a.lockedUnless(ctx, origin, nil, change)
+}
+
+func (a *app) lockedUnless(ctx context.Context, origin string, settled func() bool, change func() error) error {
 	if err := os.MkdirAll(a.lockDir, 0o700); err != nil {
 		return fmt.Errorf("making a place for the lock that keeps two wlget processes from changing one sign-in: %w", err)
 	}
@@ -406,7 +410,8 @@ func (a *app) locked(ctx context.Context, origin string, change func() error) er
 		return fmt.Errorf("taking the lock on the sign-in to %s: %w", origin, err)
 	}
 	if !free {
-		if err := a.waitForLock(ctx, lock, origin); err != nil {
+		got, err := a.waitForLock(ctx, lock, origin, settled)
+		if err != nil || !got {
 			return err
 		}
 	}
@@ -426,21 +431,23 @@ func (a *app) lockPath(origin string) string {
 	return filepath.Join(a.lockDir, hex.EncodeToString(name[:8])+".lock")
 }
 
-func (a *app) waitForLock(ctx context.Context, lock *flock.Flock, origin string) error {
-	slice := a.lockQuiet
+func (a *app) waitForLock(ctx context.Context, lock *flock.Flock, origin string, settled func() bool) (bool, error) {
+	started := time.Now()
 	shown := ""
 	for {
-		got, err := tryLockWithin(ctx, lock, slice)
+		got, err := tryLockWithin(ctx, lock, min(max(a.lockQuiet, 100*time.Millisecond), time.Second))
 		if err != nil {
-			return fmt.Errorf("waiting for another wlget to finish with the sign-in to %s: %w", origin, err)
+			return false, fmt.Errorf("waiting for another wlget to finish with the sign-in to %s: %w", origin, err)
 		}
-		if got {
+		if got || (settled != nil && settled()) {
 			if shown != "" {
-				fmt.Fprintf(a.stderr, "wlget: the other wlget is done with the sign-in to %s, going on\n", origin)
+				fmt.Fprintf(a.stderr, "wlget: the sign-in to %s is ready, going on\n", origin)
 			}
-			return nil
+			return got, nil
 		}
-		slice = time.Second
+		if time.Since(started) < a.lockQuiet {
+			continue
+		}
 		what := "holds it without saying what it does"
 		if text, err := os.ReadFile(a.lockPath(origin) + ".doing"); err == nil && len(text) > 0 {
 			what = string(text)
@@ -604,7 +611,15 @@ func (s *session) token(ctx context.Context) (string, error) {
 	if s.creds.Token.Valid() {
 		return s.creds.Token.AccessToken, nil
 	}
-	err := s.app.locked(ctx, s.origin, func() error {
+	renewedElsewhere := func() bool {
+		stored, err := s.stored()
+		if err != nil || stored == nil || !stored.Token.Valid() {
+			return false
+		}
+		s.creds = stored
+		return true
+	}
+	err := s.app.lockedUnless(ctx, s.origin, renewedElsewhere, func() error {
 		s.app.doing(s.origin, "reading the sign-in kept in "+s.app.store.describe())
 		stored, err := s.stored()
 		if err != nil {
