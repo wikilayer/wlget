@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -47,6 +50,7 @@ type fakeServer struct {
 	chatStatus         int
 	chatTextMissing    bool
 	chatHeldOpen       bool
+	chatReads          string
 	chatPathsAsked     []string
 	chatAfterAsked     []string
 	unavailable        atomic.Int32
@@ -287,6 +291,9 @@ func (f *fakeServer) chat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	asked := int(f.chatAsked.Add(1))
+	if f.chatReads != "" {
+		w.Header().Set("Wikilayer-Chat-Reads", f.chatReads)
+	}
 	if f.chatHeldOpen {
 		<-r.Context().Done()
 		return
@@ -619,6 +626,93 @@ func TestGet_FollowPrintsEachMessageAndWaitsOnFromIt(t *testing.T) {
 	assert.Equal(t, []string{"7", "8", "8", "9", "9"}, server.chatAfterAsked[:5],
 		"each wait starts after the last message shown, so none is printed twice and none is skipped")
 	assert.Equal(t, first+second, h.stdout.String())
+}
+
+func TestGet_ResumeStartsWhereTheLastRunStoppedAndRecordsEachBatch(t *testing.T) {
+	server := newFakeServer(t)
+	first := "#21 · writer · docs/review · 2026-10-13 18:00 UTC\n\nReady\n\nnext after_seq 21\n"
+	server.chatPages = []string{first, ""}
+	h := newHarness(t)
+	h.app.follow = true
+	h.app.resume = filepath.Join(t.TempDir(), "cursor")
+	require.NoError(t, os.WriteFile(h.app.resume, []byte("20\n"), 0o600))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	stopped := make(chan error)
+	go func() { stopped <- h.app.get(ctx, server.URL+"/chat.md?after_seq=7&session_name=me&topic=docs/*") }()
+
+	require.Eventually(t, func() bool { return server.chatAsked.Load() >= 3 }, 5*time.Second, time.Millisecond)
+	cancel()
+
+	assert.ErrorIs(t, <-stopped, context.Canceled)
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	assert.Equal(t, []string{"20", "21"}, server.chatAfterAsked[:2],
+		"the file outranks the address, so a restart with other topics reads on from where the last run stopped")
+	recorded, err := os.ReadFile(h.app.resume)
+	require.NoError(t, err)
+	assert.Equal(t, "21\n", string(recorded))
+}
+
+func TestGet_ResumeWithoutAFileStartsFromTheAddress(t *testing.T) {
+	server := newFakeServer(t)
+	server.chatPages = []string{"#8 · writer · docs/review · 2026-10-13 18:00 UTC\n\nReady\n\nnext after_seq 8\n"}
+	h := newHarness(t)
+	h.app.resume = filepath.Join(t.TempDir(), "cursor")
+
+	require.NoError(t, h.get(t, server.URL+"/chat.md?after_seq=7"))
+
+	assert.Equal(t, []string{"7"}, server.chatAfterAsked)
+	recorded, err := os.ReadFile(h.app.resume)
+	require.NoError(t, err)
+	assert.Equal(t, "8\n", string(recorded))
+}
+
+func TestGet_ResumeDoesNotPassABatchTheCommandDidNotTake(t *testing.T) {
+	server := newFakeServer(t)
+	server.chatPages = []string{"#8 · writer · docs/review · 2026-10-13 18:00 UTC\n\nReady\n\nnext after_seq 8\n"}
+	h := newHarness(t)
+	h.app.resume = filepath.Join(t.TempDir(), "cursor")
+	h.app.onMessage = func(context.Context, []byte) error { return errors.New("agent is gone") }
+
+	require.Error(t, h.get(t, server.URL+"/chat.md?after_seq=7"))
+
+	_, err := os.Stat(h.app.resume)
+	assert.ErrorIs(t, err, os.ErrNotExist, "the next run reads the batch again")
+}
+
+func TestGet_ResumeRefusesAFileThatHoldsNoNumber(t *testing.T) {
+	server := newFakeServer(t)
+	h := newHarness(t)
+	h.app.resume = filepath.Join(t.TempDir(), "cursor")
+	require.NoError(t, os.WriteFile(h.app.resume, []byte("soon"), 0o600))
+
+	err := h.get(t, server.URL+"/chat.md?after_seq=7")
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), h.app.resume)
+	assert.Zero(t, server.chatAsked.Load(), "no wait starts from a place nobody chose")
+}
+
+func TestGet_ChatSaysOnceWhatTheWaitReads(t *testing.T) {
+	server := newFakeServer(t)
+	first := "#8 · writer · docs/review · 2026-10-13 18:00 UTC\n\nReady\n\nnext after_seq 8\n"
+	server.chatPages = []string{first, ""}
+	server.chatReads = "general, general/*, mentions/me, replies to me, docs/*; except: your own messages"
+	h := newHarness(t)
+	h.app.follow = true
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	stopped := make(chan error)
+	go func() { stopped <- h.app.get(ctx, server.URL+"/chat.md?after_seq=7&session_name=me&topic=docs/*") }()
+
+	require.Eventually(t, func() bool { return server.chatAsked.Load() >= 3 }, 5*time.Second, time.Millisecond)
+	cancel()
+
+	assert.ErrorIs(t, <-stopped, context.Canceled)
+	assert.Equal(t, 1, strings.Count(h.stderr.String(), "\nwlget: reading general, general/*, mentions/me, replies to me, docs/*; except: your own messages\n"), h.stderr.String(),
+		"the reader sees once what it asked for, on stderr, where the messages are not")
+	assert.Equal(t, first, h.stdout.String())
 }
 
 func TestGet_ChatStopsAtTheDeadlineAndSaysWhereToWaitFrom(t *testing.T) {

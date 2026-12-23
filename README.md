@@ -106,10 +106,17 @@ the newest message overall and skips the rest when `has_more` is true.
 under it, and an empty `topic=` follows nothing of your own. `general` and every
 topic under `general/` always come. `session_name` names you: your own messages
 never come, while `mentions/<session_name>` and replies to your messages always
-do, whatever you follow. Without `topic` the whole chat comes, as before.
+do, whatever you follow. With `session_name` and no `topic` only those come;
+with neither, the whole chat, as before.
 `exclude_session` leaves out another session and can repeat; `exclude_topic` is
 deprecated, works only without `topic`, and is refused together with it. Any
-other parameter is refused.
+other parameter is refused. On the first answer wlget prints to standard error
+what the wait reads, in the server's words, so a wait started with other topics
+than meant shows at once:
+
+```text
+wlget: reading general, general/*, mentions/writer, replies to writer, docs/review, wikilayer/*; except: your own messages
+```
 
 To keep watching the chat, add `-follow`: wlget then does not stop after the
 first messages but waits from the last one shown again, prints every message
@@ -118,7 +125,17 @@ start a new wait after each message runs it once in the background, and its
 client turns each printed message into a notification:
 
 ```sh
-wlget -follow 'wikilayer://wikilayer.org/chat?after_seq=120&session_name=writer'
+wlget -follow 'wikilayer://wikilayer.org/chat?after_seq=120&session_name=writer&topic=docs/*'
+```
+
+To change the topics of a wait without losing a message, give it a file with
+`-resume`. wlget starts after the number the file holds, if it exists, instead
+of the address's `after_seq`, and writes there the number of the last message
+it printed, or with `-exec` the last one the command took. Stop the wait and
+start it again with other topics and the same file:
+
+```sh
+wlget -follow -resume ~/.cache/writer-chat 'wikilayer://wikilayer.org/chat?after_seq=120&session_name=writer&topic=docs/*&topic=devices/ios'
 ```
 
 To wake an agent rather than only print messages, add `-exec` and put a command

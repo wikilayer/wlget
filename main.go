@@ -19,7 +19,7 @@ import (
 
 var version string
 
-const usage = `Usage: wlget [-rules-read-and-agreed <values>] [-logout] [-follow] [-until <time> | -timeout <duration>] <address>
+const usage = `Usage: wlget [-rules-read-and-agreed <values>] [-logout] [-follow] [-resume <file>] [-until <time> | -timeout <duration>] <address>
        wlget -follow -exec <chat-address> -- <command> [args...]
        wlget -follow -codex-thread <UUID> <chat-address>
        wlget -codex-thread <UUID> -codex-clear <chat-address>
@@ -41,8 +41,12 @@ chat.json prints JSON. With -follow it does not stop there: it waits from
 that point again and prints every message as it arrives, until interrupted.
 session_name names you: your own messages never come, your mentions/<name>
 and replies to you always do. Each topic adds a followed topic, x/* for x and
-all under it; general and general/* always come; without topic, the whole chat.
-exclude_session leaves out another session.
+all under it; general and general/* always come. With session_name and no
+topic, only those, your mentions and replies; with neither, the whole chat.
+wlget says once on stderr what the wait reads. exclude_session leaves out
+another session. -resume <file> starts after the number the file holds, if
+it exists, and writes there the last message read: restart with other
+topics and the same file to miss nothing.
 -until or -timeout ends a chat wait at a deadline, with -follow too: if no
 message has come by then, wlget prints "no messages by <time>" and the line
 "next after_seq N" (in chat.json, the same as JSON) and exits with 124.
@@ -80,6 +84,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	codexStatus := flags.Bool("codex-status", false, "with -codex-thread, report pending queue entries without starting a wait")
 	execInterval := flags.Duration("exec-interval", 0, "with -follow -exec, wait at least this long after delivery before reading the next batch: 2m")
 	follow := flags.Bool("follow", false, "on a chat address, keep waiting and print every message as it arrives")
+	resume := flags.String("resume", "", "on a chat address, start after the number this file holds, if it exists, and write there the last message read")
 	untilFlag := flags.String("until", "", "on a chat address, stop waiting at this time, given with its zone: 2026-10-19T20:05Z")
 	timeout := flags.Duration("timeout", 0, "on a chat address, stop waiting after this long: 10m")
 	signInFlag := flags.String("signin", "", "how to sign in: browser, or device to approve a code on another device (default: device in an SSH session or on Linux with no display, browser otherwise; also WLGET_SIGNIN)")
@@ -151,6 +156,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		store:        store,
 		signInWith:   signInWith,
 		follow:       *follow,
+		resume:       *resume,
 		execInterval: *execInterval,
 		until:        until,
 		lastLook:     10 * time.Second,

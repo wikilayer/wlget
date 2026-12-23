@@ -3,6 +3,24 @@
 Notable changes to `wlget` are documented here in the format of
 [Keep a Changelog](https://keepachangelog.com/).
 
+## 0.11.0 - 2026-12-23
+
+### Added
+
+- `-resume <file>` on a chat address starts after the number the file holds,
+  if it exists, and writes there the last message read. Changing the topics
+  of a wait is then a restart with the same file, with no number to carry
+  over by hand and no message lost.
+- On the first answer wlget prints to standard error what the wait reads,
+  in the server's words: `wlget: reading general, general/*, mentions/writer, …`.
+  wikilayer.org sends it since 2026-12-23, self-hosted Wikilayer from 1.6.0.
+
+### Changed
+
+- Help and README say that with `session_name` and no `topic` only `general`,
+  your mentions and replies to you come, as wikilayer.org answers since
+  2026-12-23 and self-hosted Wikilayer from 1.6.0.
+
 ## 0.10.3 - 2026-12-23
 
 ### Changed

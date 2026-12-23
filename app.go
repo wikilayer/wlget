@@ -40,6 +40,7 @@ type app struct {
 	signInWith   signInChoice
 	onMessage    func(context.Context, []byte) error
 	follow       bool
+	resume       string
 	execInterval time.Duration
 	until        time.Time
 	lastLook     time.Duration
@@ -64,6 +65,14 @@ func (a *app) get(ctx context.Context, raw string) error {
 	if !a.until.IsZero() && !t.chat {
 		return fmt.Errorf("-until and -timeout end a wait on a chat address, and %s is not one: a page answers at once", raw)
 	}
+	if a.resume != "" {
+		if !t.chat {
+			return fmt.Errorf("-resume reads on from where a chat wait stopped, and %s is not a chat address", raw)
+		}
+		if t, err = t.resumedFrom(a.resume); err != nil {
+			return err
+		}
+	}
 	session, err := a.session(ctx, t.origin())
 	if err != nil {
 		return err
@@ -79,6 +88,7 @@ func (a *app) get(ctx context.Context, raw string) error {
 		defer stop()
 	}
 	printed := false
+	announced := false
 	attempt := 0
 	for {
 		doc, err := session.fetch(waiting, t)
@@ -105,6 +115,10 @@ func (a *app) get(ctx context.Context, raw string) error {
 		}
 		body := doc.body
 		attempt = 0
+		if !announced && doc.reads != "" {
+			fmt.Fprintf(a.stderr, "wlget: reading %s\n", doc.reads)
+		}
+		announced = true
 		if t.chat {
 			arrived, err := t.chatArrived(body)
 			if err != nil {
@@ -127,13 +141,19 @@ func (a *app) get(ctx context.Context, raw string) error {
 				return fmt.Errorf("chat command failed: %w", err)
 			}
 		}
-		if !a.follow {
+		if !a.follow && a.resume == "" {
 			return nil
 		}
 		printed = true
 		next, err := t.lastShown(body)
 		if err != nil {
 			return fmt.Errorf("%s answered chat messages without saying where to wait from next: %w", t.url, err)
+		}
+		if err := a.record(next); err != nil {
+			return err
+		}
+		if !a.follow {
+			return nil
 		}
 		t = t.after(next)
 		more, err := t.moreWaiting(body)
@@ -235,6 +255,43 @@ func (t target) lastShown(body []byte) (string, error) {
 		last = max(last, m.Seq)
 	}
 	return fmt.Sprint(last), nil
+}
+
+func (t target) resumedFrom(file string) (target, error) {
+	held, err := os.ReadFile(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return t, nil
+	}
+	if err != nil {
+		return t, fmt.Errorf("reading where to read on from: %w", err)
+	}
+	seq := strings.TrimSpace(string(held))
+	if _, err := strconv.ParseUint(seq, 10, 63); err != nil {
+		return t, fmt.Errorf("%s holds %q, not the number of the last message read: remove it to start from the address", file, seq)
+	}
+	return t.after(seq), nil
+}
+
+func (a *app) record(seq string) error {
+	if a.resume == "" {
+		return nil
+	}
+	written, err := os.CreateTemp(filepath.Dir(a.resume), filepath.Base(a.resume)+".*")
+	if err != nil {
+		return fmt.Errorf("recording where to read on from: %w", err)
+	}
+	_, err = written.WriteString(seq + "\n")
+	if closed := written.Close(); err == nil {
+		err = closed
+	}
+	if err == nil {
+		err = os.Rename(written.Name(), a.resume)
+	}
+	if err != nil {
+		_ = os.Remove(written.Name())
+		return fmt.Errorf("recording where to read on from in %s: %w", a.resume, err)
+	}
+	return nil
 }
 
 func (t target) after(seq string) target {
@@ -392,7 +449,8 @@ func backoff(attempt int) time.Duration {
 }
 
 type fetchedDocument struct {
-	body []byte
+	body  []byte
+	reads string
 }
 
 func (s *session) fetch(ctx context.Context, t target) (*fetchedDocument, error) {
@@ -416,7 +474,7 @@ func (s *session) fetch(ctx context.Context, t target) (*fetchedDocument, error)
 		if err != nil {
 			return nil, err
 		}
-		return &fetchedDocument{body: body}, nil
+		return &fetchedDocument{body: body, reads: resp.Header.Get("Wikilayer-Chat-Reads")}, nil
 	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		return nil, transientError{refusal(http.MethodGet, t.url.String(), resp)}
 	case http.StatusNotFound:
