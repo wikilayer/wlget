@@ -14,7 +14,7 @@ LINUX_IMAGE := golang:$(patsubst go%,%,$(CI_GO))-bookworm
 NFPM_VERSION ?= v2.47.0
 LINUX_ARCHES := amd64 arm64
 
-.PHONY: install-tools format comments lint test-build test test-codex test-linux test-e2e build packages test-packages formula apt
+.PHONY: install-tools format comments lint test-build test test-codex test-linux test-e2e build packages test-packages formula apt release
 
 install-tools:
 	GOTOOLCHAIN=$(CI_GO) go install honnef.co/go/tools/cmd/staticcheck@$(STATICCHECK_VERSION)
@@ -114,3 +114,19 @@ formula:
 	    current=$$(gh api "$$path" --jq .sha 2>/dev/null || true); \
 	    gh api --method PUT "$$path" -f "message=Update wlget to v$(VERSION)" \
 	        -f "content=$$(base64 < wlget.rb | tr -d '\n')" $${current:+-f "sha=$$current"} --jq .commit.html_url
+
+# Releases an existing CHANGELOG version everywhere it ships: the GitHub
+# release, the Homebrew formula and the APT repository: `make release VERSION=0.10.4`.
+release:
+	@test -n "$(VERSION)" || { echo "usage: make release VERSION=<CHANGELOG version>"; exit 1; }
+	@set -e; \
+	    since=$$(date -u +%Y-%m-%dT%H:%M:%SZ); \
+	    gh workflow run release.yml --repo wikilayer/wlget --ref main -f version=$(VERSION); \
+	    run=""; for _ in 1 2 3 4 5 6 7 8 9 10; do \
+	        sleep 3; \
+	        run=$$(gh run list --repo wikilayer/wlget --workflow release.yml --event workflow_dispatch --created ">=$$since" --limit 1 --json databaseId --jq '.[0].databaseId // empty'); \
+	        test -z "$$run" || break; \
+	    done; \
+	    test -n "$$run" || { echo "the Release run did not appear in wikilayer/wlget"; exit 1; }; \
+	    gh run watch "$$run" --repo wikilayer/wlget --exit-status
+	@$(MAKE) --no-print-directory formula apt VERSION=$(VERSION)
