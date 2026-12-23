@@ -112,6 +112,7 @@ func (a *app) signIn(ctx context.Context, origin string, meta *serverMetadata) (
 	if err != nil {
 		return nil, err
 	}
+	a.doing(origin, "keeping the new sign-in in "+a.store.describe())
 	if err := a.store.save(origin, creds); err != nil {
 		return nil, fmt.Errorf("keeping the sign-in to %s: %w", origin, err)
 	}
@@ -138,6 +139,14 @@ func (a *app) signInFromAnotherDevice(ctx context.Context, origin string, meta *
 	if err != nil {
 		return nil, fmt.Errorf("asking %s for a sign-in code: %w", meta.DeviceAuthorizationEndpoint, err)
 	}
+	approval := fmt.Sprintf("open %s and enter %s", started.VerificationURI, started.UserCode)
+	if started.VerificationURIComplete != "" {
+		approval = fmt.Sprintf("open %s, or %s", started.VerificationURIComplete, approval)
+	}
+	if !started.Expiry.IsZero() {
+		approval += ", before " + started.Expiry.UTC().Format("15:04 UTC")
+	}
+	a.doing(origin, "waiting for the sign-in to be approved: "+approval)
 	fmt.Fprintf(a.stderr, "wlget: sign in to %s from another device, because %s.\n", origin, a.signInWith.reason)
 	if started.VerificationURIComplete != "" {
 		fmt.Fprintf(a.stderr, "  open:  %s\n", started.VerificationURIComplete)
@@ -195,6 +204,7 @@ func (a *app) signInInTheBrowser(ctx context.Context, origin string, meta *serve
 	defer func() { err = errors.Join(err, callbackServer.Close()) }()
 
 	address := config.AuthCodeURL(state, oauth2.S256ChallengeOption(verifier))
+	a.doing(origin, "waiting for the sign-in in the browser on this machine: "+address)
 	fmt.Fprintf(a.stderr, "Sign in to %s in the browser, because %s:\n  %s\n", origin, a.signInWith.reason, address)
 	if err := a.open(ctx, address); err != nil {
 		fmt.Fprintf(a.stderr, "The browser did not open (%v); open the address above yourself.\n", err)

@@ -36,6 +36,7 @@ type credentialStore interface {
 type app struct {
 	agreed       []string
 	lockDir      string
+	lockQuiet    time.Duration
 	store        credentialStore
 	signInWith   signInChoice
 	onMessage    func(context.Context, []byte) error
@@ -310,6 +311,7 @@ func (a *app) logout(ctx context.Context, raw string) error {
 	}
 	origin := target{url: server}.origin()
 	return a.locked(ctx, origin, func() error {
+		a.doing(origin, "forgetting the sign-in kept in "+a.store.describe())
 		held, unreadable := a.store.load(origin)
 		if unreadable == nil && held == nil {
 			fmt.Fprintf(a.stderr, "wlget: %s keeps no sign-in to %s, so there was nothing to forget\n", a.store.describe(), origin)
@@ -373,6 +375,7 @@ func (a *app) session(ctx context.Context, origin string) (*session, error) {
 	s.creds = creds
 	if creds == nil {
 		err = a.locked(ctx, origin, func() error {
+			a.doing(origin, "reading the sign-in kept in "+a.store.describe())
 			if s.creds, err = s.stored(); err != nil || s.creds != nil {
 				return err
 			}
@@ -397,21 +400,20 @@ func (a *app) locked(ctx context.Context, origin string, change func() error) er
 	if err := os.MkdirAll(a.lockDir, 0o700); err != nil {
 		return fmt.Errorf("making a place for the lock that keeps two wlget processes from changing one sign-in: %w", err)
 	}
-	name := sha256.Sum256([]byte(origin))
-	lock := flock.New(filepath.Join(a.lockDir, hex.EncodeToString(name[:8])+".lock"))
+	lock := flock.New(a.lockPath(origin))
 	free, err := lock.TryLock()
 	if err != nil {
 		return fmt.Errorf("taking the lock on the sign-in to %s: %w", origin, err)
 	}
 	if !free {
-		fmt.Fprintf(a.stderr, "wlget: waiting for another wlget that is signing in to %s or renewing its sign-in; "+
-			"if it showed a code, approving that code lets this one go on too\n", origin)
-		if _, err := lock.TryLockContext(ctx, 50*time.Millisecond); err != nil {
-			return fmt.Errorf("waiting for another wlget to finish with the sign-in to %s: %w", origin, err)
+		if err := a.waitForLock(ctx, lock, origin); err != nil {
+			return err
 		}
-		fmt.Fprintf(a.stderr, "wlget: the other wlget is done with the sign-in to %s, going on\n", origin)
 	}
 	defer func() {
+		if err := os.Remove(a.lockPath(origin) + ".doing"); err != nil && !errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintf(a.stderr, "wlget: clearing what this wlget did with the sign-in to %s failed: %v\n", origin, err)
+		}
 		if err := lock.Unlock(); err != nil {
 			fmt.Fprintf(a.stderr, "Releasing the sign-in lock for %s failed: %v\n", origin, err)
 		}
@@ -419,7 +421,60 @@ func (a *app) locked(ctx context.Context, origin string, change func() error) er
 	return change()
 }
 
+func (a *app) lockPath(origin string) string {
+	name := sha256.Sum256([]byte(origin))
+	return filepath.Join(a.lockDir, hex.EncodeToString(name[:8])+".lock")
+}
+
+func (a *app) waitForLock(ctx context.Context, lock *flock.Flock, origin string) error {
+	slice := a.lockQuiet
+	shown := ""
+	for {
+		got, err := tryLockWithin(ctx, lock, slice)
+		if err != nil {
+			return fmt.Errorf("waiting for another wlget to finish with the sign-in to %s: %w", origin, err)
+		}
+		if got {
+			if shown != "" {
+				fmt.Fprintf(a.stderr, "wlget: the other wlget is done with the sign-in to %s, going on\n", origin)
+			}
+			return nil
+		}
+		slice = time.Second
+		what := "holds it without saying what it does"
+		if text, err := os.ReadFile(a.lockPath(origin) + ".doing"); err == nil && len(text) > 0 {
+			what = string(text)
+		}
+		if what != shown {
+			fmt.Fprintf(a.stderr, "wlget: waiting for another wlget to finish with the sign-in to %s: %s\n", origin, what)
+			shown = what
+		}
+	}
+}
+
+func tryLockWithin(ctx context.Context, lock *flock.Flock, wait time.Duration) (bool, error) {
+	bounded, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	got, err := lock.TryLockContext(bounded, 50*time.Millisecond)
+	if err != nil && ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+		return false, nil
+	}
+	return got, err
+}
+
+func (a *app) doing(origin, what string) {
+	path := a.lockPath(origin) + ".doing"
+	err := os.WriteFile(path+".new", []byte(fmt.Sprintf("wlget %d is %s", os.Getpid(), what)), 0o600)
+	if err == nil {
+		err = os.Rename(path+".new", path)
+	}
+	if err != nil {
+		fmt.Fprintf(a.stderr, "wlget: telling other wlget processes what this one does with the sign-in to %s failed: %v\n", origin, err)
+	}
+}
+
 func (s *session) signIn(ctx context.Context) error {
+	s.app.doing(s.origin, "asking "+s.origin+" how to sign in")
 	meta, err := s.app.discover(ctx, s.origin)
 	if err != nil {
 		return err
@@ -550,6 +605,7 @@ func (s *session) token(ctx context.Context) (string, error) {
 		return s.creds.Token.AccessToken, nil
 	}
 	err := s.app.locked(ctx, s.origin, func() error {
+		s.app.doing(s.origin, "reading the sign-in kept in "+s.app.store.describe())
 		stored, err := s.stored()
 		if err != nil {
 			return err
@@ -573,6 +629,7 @@ func (s *session) token(ctx context.Context) (string, error) {
 }
 
 func (s *session) renew(ctx context.Context) error {
+	s.app.doing(s.origin, "renewing the sign-in at "+s.creds.TokenURL)
 	held := s.creds.Token
 	fresh, err := s.creds.config().TokenSource(context.WithValue(ctx, oauth2.HTTPClient, s.app.http), held).Token()
 	var refused *oauth2.RetrieveError
@@ -592,6 +649,7 @@ func (s *session) renew(ctx context.Context) error {
 		return fmt.Errorf("renewing the sign-in to %s: %w", s.origin, err)
 	}
 	s.creds.Token = fresh
+	s.app.doing(s.origin, "keeping the renewed sign-in in "+s.app.store.describe())
 	if err := s.app.store.save(s.origin, s.creds); err != nil {
 		return fmt.Errorf("keeping the renewed sign-in to %s: %w", s.origin, err)
 	}
@@ -600,6 +658,7 @@ func (s *session) renew(ctx context.Context) error {
 
 func (s *session) replaceRefused(ctx context.Context, refused string) error {
 	return s.app.locked(ctx, s.origin, func() error {
+		s.app.doing(s.origin, "reading the sign-in kept in "+s.app.store.describe())
 		stored, err := s.stored()
 		if err != nil {
 			return err

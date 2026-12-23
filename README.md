@@ -326,7 +326,10 @@ standard error which one and why:
 `-signin=browser` or `-signin=device`, or `WLGET_SIGNIN`, picks the way yourself.
 
 The sign-in is renewed on its own and asked for again only when the server stops
-taking it. It is kept in the system keychain. A machine without one, such as a
+taking it. Several wlget processes on one machine take turns with it. One that has
+waited for its turn for more than a few seconds says which wlget holds the sign-in
+and what that one is doing, including the code to approve if it asks for one, so
+a code shown by a wlget running in the background still reaches someone. It is kept in the system keychain. A machine without one, such as a
 server reached over SSH, keeps it in a file instead when you say so with
 `-store=file` or `WLGET_STORE=file`: wlget then writes it under its folder in the
 user configuration directory, readable only by your account, and refuses a file

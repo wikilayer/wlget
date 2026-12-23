@@ -153,6 +153,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	a := &app{
 		agreed:       agreed,
 		lockDir:      filepath.Join(cache, "wlget"),
+		lockQuiet:    3 * time.Second,
 		store:        store,
 		signInWith:   signInWith,
 		follow:       *follow,

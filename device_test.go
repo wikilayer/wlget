@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -198,6 +199,60 @@ func TestLocked_SaysWhatItWaitsFor(t *testing.T) {
 	require.NoError(t, <-done)
 	assert.Contains(t, h.stderr.String(), "is done with the sign-in",
 		"without a word that the wait for the lock is over, a quiet chat wait after it reads as a wlget stuck on the lock")
+	assert.NotContains(t, h.stderr.String(), "approving that code",
+		"a waiting wlget cannot tell a renewal from a sign-in, so it must not ask a person to approve a code nobody showed")
+}
+
+func TestLocked_StaysQuietWhileTheHolderIsDoneSoon(t *testing.T) {
+	h := newHarness(t)
+	h.app.lockQuiet = 5 * time.Second
+	origin := "https://wikilayer.example"
+	inside, release := make(chan struct{}), make(chan struct{})
+	go func() {
+		_ = h.app.locked(t.Context(), origin, func() error {
+			close(inside)
+			<-release
+			return nil
+		})
+	}()
+	<-inside
+
+	done := make(chan error, 1)
+	go func() { done <- h.app.locked(t.Context(), origin, func() error { return nil }) }()
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	require.NoError(t, <-done)
+	assert.Empty(t, h.stderr.String(),
+		"ten watchers renew one sign-in in turn every hour, and each line about a wait of a second reads as trouble")
+}
+
+func TestLocked_NamesWhatTheHolderDoes(t *testing.T) {
+	h := newHarness(t)
+	origin := "https://wikilayer.example"
+	inside, approved, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		_ = h.app.locked(t.Context(), origin, func() error {
+			h.app.doing(origin, "renewing the sign-in")
+			close(inside)
+			<-approved
+			h.app.doing(origin, "waiting for the sign-in to be approved: open https://wikilayer.example/device and enter WXYZ-1234")
+			<-release
+			return nil
+		})
+	}()
+	<-inside
+
+	done := make(chan error, 1)
+	go func() { done <- h.app.locked(t.Context(), origin, func() error { return nil }) }()
+	require.Eventually(t, func() bool { return strings.Contains(h.stderr.String(), "renewing the sign-in") },
+		5*time.Second, 10*time.Millisecond, "a wait of minutes with no cause named cannot be told from a hang")
+	close(approved)
+	require.Eventually(t, func() bool { return strings.Contains(h.stderr.String(), "WXYZ-1234") },
+		5*time.Second, 10*time.Millisecond,
+		"a code shown only by another background wlget reaches nobody, so every wlget waiting on it shows it too")
+	assert.Contains(t, h.stderr.String(), fmt.Sprintf("wlget %d", os.Getpid()), "the holder is named, so it can be found and stopped")
+	close(release)
+	require.NoError(t, <-done)
 }
 
 func TestKeychainFailure_NamesTheFileStore(t *testing.T) {

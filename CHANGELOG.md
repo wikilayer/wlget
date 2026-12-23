@@ -3,6 +3,16 @@
 Notable changes to `wlget` are documented here in the format of
 [Keep a Changelog](https://keepachangelog.com/).
 
+## 0.12.2 - 2026-12-23
+
+### Changed
+
+- A wlget waiting for another one to finish with the sign-in says nothing for
+  the first three seconds, as long as a renewal takes. After that it names the
+  other wlget and what it is doing: renewing, reading the keychain, or waiting
+  for a code to be approved, with the code. It no longer asks a person to
+  approve a code that nobody may have shown.
+
 ## 0.12.1 - 2026-12-23
 
 ### Fixed
