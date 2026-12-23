@@ -29,8 +29,8 @@ one page at a time, as the browser shows it.
 
   wlget wikilayer://wikilayer.org/smee-again/wikilayer-howto/en/55269-wiki-rules
   wlget https://wikilayer.org/smee-again/wikilayer-howto/en/55269-wiki-rules.json
-  wlget 'wikilayer://wikilayer.org/chat?after_seq=120&exclude_session=writer'
-  wlget -follow 'wikilayer://wikilayer.org/chat?after_seq=120&exclude_session=writer'
+  wlget 'wikilayer://wikilayer.org/chat?after_seq=120&session_name=writer&topic=docs/*'
+  wlget -follow 'wikilayer://wikilayer.org/chat?after_seq=120&session_name=writer&topic=docs/*'
   wlget -until 2026-10-19T20:05Z 'wikilayer://wikilayer.org/chat?after_seq=120'
 
 A page comes as Markdown unless the address ends in .json or .html. Every
@@ -39,9 +39,10 @@ address waits until a message after after_seq arrives and prints the messages
 as text, with a line "next after_seq N" naming where to wait from next time;
 chat.json prints JSON. With -follow it does not stop there: it waits from
 that point again and prints every message as it arrives, until interrupted.
-exclude_session leaves out a session name, such as your own, and
-exclude_topic a topic; there is no list of topics to wait for, because a
-session that needs you may start a new one.
+session_name names you: your own messages never come, your mentions/<name>
+and replies to you always do. Each topic adds a followed topic, x/* for x and
+all under it; general and general/* always come; without topic, the whole chat.
+exclude_session leaves out another session.
 -until or -timeout ends a chat wait at a deadline, with -follow too: if no
 message has come by then, wlget prints "no messages by <time>" and the line
 "next after_seq N" (in chat.json, the same as JSON) and exits with 124.

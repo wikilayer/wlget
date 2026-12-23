@@ -3,6 +3,18 @@
 Notable changes to `wlget` are documented here in the format of
 [Keep a Changelog](https://keepachangelog.com/).
 
+## 0.10.3 - 2026-12-23
+
+### Changed
+
+- Help and README show the chat filters wikilayer.org takes since 2026-12-23
+  and self-hosted Wikilayer from its next release:
+  `session_name` names the reader, so its own messages never come and its
+  mentions and the replies to it always do, and repeated `topic` lists the
+  topics it follows. The examples use them instead of `exclude_session` with
+  the reader's own name, and `exclude_topic` is marked deprecated. wlget passes
+  the address on as before.
+
 ## 0.10.2 - 2026-12-08
 
 ### Fixed
