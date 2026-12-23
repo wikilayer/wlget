@@ -3,6 +3,14 @@
 Notable changes to `wlget` are documented here in the format of
 [Keep a Changelog](https://keepachangelog.com/).
 
+## 0.11.1 - 2026-12-23
+
+### Fixed
+
+- A chat answer that breaks off part-way, as when the server restarts under a
+  long wait, is read again after a pause like a 502, instead of ending
+  `-follow` with a stream error and leaving the agent behind it deaf.
+
 ## 0.11.0 - 2026-12-23
 
 ### Added

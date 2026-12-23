@@ -54,6 +54,7 @@ type fakeServer struct {
 	chatPathsAsked     []string
 	chatAfterAsked     []string
 	unavailable        atomic.Int32
+	cutMidAnswer       atomic.Int32
 	tokenUnavailable   atomic.Int32
 	device             bool
 	deviceAnswer       func(deviceCode string) string
@@ -276,6 +277,12 @@ func (f *fakeServer) chat(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadGateway)
 		_, _ = w.Write([]byte("<html>502 Bad Gateway</html>"))
 		return
+	}
+	if f.cutMidAnswer.Add(-1) >= 0 {
+		w.Header().Set("Content-Length", "100")
+		_, _ = w.Write([]byte("#8 · "))
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler)
 	}
 	if f.chatStatus != 0 {
 		writeJSON(w, f.chatStatus, map[string]any{"error": "account_chat_disabled"})
@@ -713,6 +720,21 @@ func TestGet_ChatSaysOnceWhatTheWaitReads(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(h.stderr.String(), "\nwlget: reading general, general/*, mentions/me, replies to me, docs/*; except: your own messages\n"), h.stderr.String(),
 		"the reader sees once what it asked for, on stderr, where the messages are not")
 	assert.Equal(t, first, h.stdout.String())
+}
+
+func TestGet_ChatWaitsOnAfterAnAnswerCutOffMidway(t *testing.T) {
+	server := newFakeServer(t)
+	arrived := "#8 · writer · docs/review · 2026-10-13 18:00 UTC\n\nReady\n\nnext after_seq 8\n"
+	server.chatPages = []string{arrived}
+	server.cutMidAnswer.Store(1)
+	h := newHarness(t)
+	h.app.pause = func(int) time.Duration { return time.Millisecond }
+
+	require.NoError(t, h.get(t, server.URL+"/chat.md?after_seq=7"),
+		"a server restarting under a long wait cuts the answer, and a watcher that stops there leaves its session deaf")
+
+	assert.Equal(t, arrived, h.stdout.String())
+	assert.Contains(t, h.stderr.String(), "trying again")
 }
 
 func TestGet_ChatStopsAtTheDeadlineAndSaysWhereToWaitFrom(t *testing.T) {

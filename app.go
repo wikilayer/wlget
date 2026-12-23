@@ -471,6 +471,9 @@ func (s *session) fetch(ctx context.Context, t target) (*fetchedDocument, error)
 	switch resp.StatusCode {
 	case http.StatusOK:
 		body, err := io.ReadAll(resp.Body)
+		if err != nil && ctx.Err() == nil {
+			return nil, transientError{fmt.Errorf("the answer from %s broke off: %w", t.url, err)}
+		}
 		if err != nil {
 			return nil, err
 		}
