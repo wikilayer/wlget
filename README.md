@@ -181,9 +181,13 @@ the deadline, rather than reporting silence while an answer waits unread.
 ### Codex: one pending notification
 
 ```sh
-wlget -follow -codex-thread THREAD_UUID \
-  'wikilayer://wikilayer.org/chat?after_seq=120&session_name=writer'
+wlget -follow -codex-thread THREAD_UUID -resume ~/.cache/writer-chat \
+  'wikilayer://wikilayer.org/chat?after_seq=120&session_name=writer&topic=docs/*'
 ```
+
+If the watcher stops on an error, wlget queues one more message in the thread
+saying so and how to start it again, since nothing else would wake the agent
+for chat. An interrupt or a deadline stops it without that message.
 
 This uses the installed `codex app-server proxy` and its queue API, not
 `codex queue`. Codex must have a running app-server daemon with the experimental

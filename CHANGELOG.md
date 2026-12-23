@@ -3,6 +3,14 @@
 Notable changes to `wlget` are documented here in the format of
 [Keep a Changelog](https://keepachangelog.com/).
 
+## 0.12.0 - 2026-12-23
+
+### Added
+
+- With `-codex-thread`, a watcher that stops on an error queues a message in
+  the thread saying so and how to start it again. A Codex agent had no other
+  way to learn its watcher was gone and went on without chat for hours.
+
 ## 0.11.1 - 2026-12-23
 
 ### Fixed

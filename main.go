@@ -212,6 +212,13 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	if err != nil && !errors.As(err, &reached) {
 		fmt.Fprintf(stderr, "wlget: %v\n", err)
+		if *codexThread != "" && !codexAction && ctx.Err() == nil {
+			told, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			if tellErr := withCodex(told, *codexThread, flags.Arg(0), func(n *codexNotice) error { return n.stopped(err) }); tellErr != nil {
+				fmt.Fprintf(stderr, "wlget: telling the Codex thread that the watcher stopped failed: %v\n", tellErr)
+			}
+			cancel()
+		}
 	}
 	return exitCode(err)
 }

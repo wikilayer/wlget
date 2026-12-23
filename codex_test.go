@@ -103,6 +103,21 @@ func TestCodexNoticeRestartFindsPendingAndNewArrivalAfterConsumption(t *testing.
 	assert.Empty(t, f.items)
 }
 
+func TestCodexNoticeSaysTheWatcherStoppedApartFromChatWakes(t *testing.T) {
+	f := &fakeCodexQueue{}
+	n := codexNotice{thread: "thread", key: "wlget-source-", address: "https://example.com/chat", call: f.call}
+	require.NoError(t, n.deliver(10))
+
+	require.NoError(t, n.stopped(fmt.Errorf("stream error: INTERNAL_ERROR")))
+
+	require.Len(t, f.items, 2, "an agent whose watcher died hears nothing more, so it is told")
+	assert.Contains(t, f.items[1].Input[0].Text, "stream error: INTERNAL_ERROR")
+	assert.Contains(t, f.items[1].Input[0].Text, "https://example.com/chat")
+	require.NoError(t, n.clear(0, false), "the stop notice is not a chat wake the next watcher could misread")
+	require.Len(t, f.items, 1)
+	assert.NoError(t, n.deliver(11))
+}
+
 func TestCodexNoticeFailureIsNotDelivery(t *testing.T) {
 	f := &fakeCodexQueue{fail: true}
 	n := codexNotice{thread: "thread", key: "wlget-source-", call: f.call}

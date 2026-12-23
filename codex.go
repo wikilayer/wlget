@@ -132,6 +132,16 @@ func (n *codexNotice) deliver(seq int64) error {
 	return errors.New("codex kept starting the notification while wlget updated it; delivery not confirmed")
 }
 
+func (n *codexNotice) stopped(cause error) error {
+	text := fmt.Sprintf("Wikilayer: the chat watcher for %s stopped: %v. Nothing wakes you for chat until it runs again. Start it again with the same wlget command; with -resume and the same file it reads on from where it stopped. If it already runs again, ignore this.", n.address, cause)
+	params := map[string]any{
+		"threadId":            n.thread,
+		"input":               []noticeInput{{Type: "text", Text: text}},
+		"clientUserMessageId": "wlget-stopped-" + strings.TrimPrefix(n.key, "wlget-") + strconv.FormatInt(time.Now().UnixNano(), 10),
+	}
+	return n.call("thread/queue/add", params, &struct{}{})
+}
+
 func (n *codexNotice) remove(id string) error {
 	return n.call("thread/queue/delete", map[string]any{"threadId": n.thread, "queuedSubmissionId": id}, &struct{}{})
 }
