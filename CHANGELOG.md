@@ -3,6 +3,15 @@
 Notable changes to `wlget` are documented here in the format of
 [Keep a Changelog](https://keepachangelog.com/).
 
+## 0.12.1 - 2026-12-23
+
+### Fixed
+
+- The message about a stopped Codex watcher says to restart from the last
+  sequence the agent processed. The stop removes the pending notification, and
+  a `-resume` file records what was delivered, so restarting from the file
+  could skip messages the agent never read.
+
 ## 0.12.0 - 2026-12-23
 
 ### Added

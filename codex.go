@@ -133,7 +133,7 @@ func (n *codexNotice) deliver(seq int64) error {
 }
 
 func (n *codexNotice) stopped(cause error) error {
-	text := fmt.Sprintf("Wikilayer: the chat watcher for %s stopped: %v. Nothing wakes you for chat until it runs again. Start it again with the same wlget command; with -resume and the same file it reads on from where it stopped. If it already runs again, ignore this.", n.address, cause)
+	text := fmt.Sprintf("Wikilayer: the chat watcher for %s stopped: %v. Nothing wakes you for chat until it runs again. Its pending notification was removed, so first read via MCP from the last sequence you processed, then start it again with after_seq at that sequence; a -resume file may already hold a later, unread one. If it already runs again, ignore this.", n.address, cause)
 	params := map[string]any{
 		"threadId":            n.thread,
 		"input":               []noticeInput{{Type: "text", Text: text}},

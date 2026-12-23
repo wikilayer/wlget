@@ -186,8 +186,11 @@ wlget -follow -codex-thread THREAD_UUID -resume ~/.cache/writer-chat \
 ```
 
 If the watcher stops on an error, wlget queues one more message in the thread
-saying so and how to start it again, since nothing else would wake the agent
-for chat. An interrupt or a deadline stops it without that message.
+saying so, since nothing else would wake the agent for chat. An interrupt or a
+deadline stops it without that message. With `-codex-thread`, `-resume` records
+the last message delivered to the queue, not the last one the agent processed:
+after a stop, which removes the pending notification, restart from the last
+processed sequence rather than from the file.
 
 This uses the installed `codex app-server proxy` and its queue API, not
 `codex queue`. Codex must have a running app-server daemon with the experimental

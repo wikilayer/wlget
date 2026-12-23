@@ -113,6 +113,8 @@ func TestCodexNoticeSaysTheWatcherStoppedApartFromChatWakes(t *testing.T) {
 	require.Len(t, f.items, 2, "an agent whose watcher died hears nothing more, so it is told")
 	assert.Contains(t, f.items[1].Input[0].Text, "stream error: INTERNAL_ERROR")
 	assert.Contains(t, f.items[1].Input[0].Text, "https://example.com/chat")
+	assert.Contains(t, f.items[1].Input[0].Text, "last sequence you processed",
+		"the removed notification may have held messages the agent never read, so it reads on from what it processed")
 	require.NoError(t, n.clear(0, false), "the stop notice is not a chat wake the next watcher could misread")
 	require.Len(t, f.items, 1)
 	assert.NoError(t, n.deliver(11))
